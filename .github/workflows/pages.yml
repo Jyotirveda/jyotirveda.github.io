@@ -1,0 +1,48 @@
+name: Publish Astro-Kalachakra
+
+# The app follows validated engine releases at page load. This workflow
+# publishes the entry page and refreshes its standalone fallback assets.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Read the public release without repository credentials
+        run: |
+          git clone --depth 1 --branch gh-pages --single-branch \
+            https://github.com/JayaKumarPommala/khagola.git release
+      - name: Verify the module revision and stage the organization site
+        run: |
+          set -euo pipefail
+          revision=$(cat release/revision.txt)
+          [[ $revision =~ ^[a-f0-9]{40}$ ]]
+          grep -Fq "export const revision = \"$revision\"" release/vedic.js
+          node --input-type=module --check < release/vedic.js
+          mkdir site
+          cp release/organization.html site/index.html
+          cp release/{vedic.js,cities.json,credits.txt,revision.txt} site/
+          for file in site/*; do test -s "$file"; done
+          echo "Standby engine revision: $revision" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
