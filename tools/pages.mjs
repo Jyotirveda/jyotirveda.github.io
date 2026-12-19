@@ -37,7 +37,7 @@ await createKhagola(readFileSync(join(dir, 'kala.wasm')))
 
 // Bind the assets and the visible version to this repository's release.
 const index = join(dir, 'index.html')
-const url = 'https://github.com/VedicAstronomy/vedicastronomy.github.io/commit/'
+const url = 'https://github.com/Jyotirveda/jyotirveda.github.io/commit/'
 const html = readFileSync(index, 'utf8')
   .replace(/((?:href|src)="[\w.-]+\.(?:css|js))"/g, '$1?v=' + revision + '"')
   .replace('<html lang="en">', '<html lang="en" data-revision="' + revision + '">')
