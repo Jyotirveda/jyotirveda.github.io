@@ -1,7 +1,5 @@
-name: Publish Astro-Kalachakra
+name: Build and publish Astro-Kalachakra
 
-# The app follows validated engine releases at page load. This workflow
-# publishes the entry page and refreshes its standalone fallback assets.
 on:
   push:
     branches: [main]
@@ -9,40 +7,51 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
   cancel-in-progress: false
 
 jobs:
-  publish:
-    runs-on: ubuntu-latest
+  build:
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Compile Khagola and package the browser application from this checkout
+        run: |
+          set -euo pipefail
+          make pages REVISION="$GITHUB_SHA"
+          release=build/khagola
+          test "$(cat "$release/revision.txt")" = "$GITHUB_SHA"
+          node --input-type=module --check < "$release/vedic.js"
+          mkdir site
+          cp "$release"/{vedic.js,cities.json,credits.txt,revision.txt} site/
+          # Use a revision-specific URL for the local build on both loading paths.
+          sed "s|[.]/vedic[.]js'|./vedic.js?v=$GITHUB_SHA'|g" "$release/organization.html" > site/index.html
+          for file in site/*; do test -s "$file"; done
+          echo "VedicAstronomy source revision: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Read the public release without repository credentials
-        run: |
-          git clone --depth 1 --branch gh-pages --single-branch \
-            https://github.com/JayaKumarPommala/khagola.git release
-      - name: Verify the module revision and stage the organization site
-        run: |
-          set -euo pipefail
-          revision=$(cat release/revision.txt)
-          [[ $revision =~ ^[a-f0-9]{40}$ ]]
-          grep -Fq "export const revision = \"$revision\"" release/vedic.js
-          node --input-type=module --check < release/vedic.js
-          mkdir site
-          cp release/organization.html site/index.html
-          cp release/{vedic.js,cities.json,credits.txt,revision.txt} site/
-          for file in site/*; do test -s "$file"; done
-          echo "Standby engine revision: $revision" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
