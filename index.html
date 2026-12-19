@@ -47,8 +47,8 @@
         </a>
         <details>
           <summary>Menu<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M1 5H17M1 13H17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></summary>
-          <div class="submenu">
-            <strong>Calculators</strong>
+          <div class="submenu" role="group" aria-labelledby="calculator-label">
+            <strong id="calculator-label">Calculators</strong>
             <a href="/astro-kalachakra/">Astro-Kalachakra <span aria-hidden="true">→</span></a>
           </div>
         </details>
@@ -59,6 +59,9 @@
       const menu = document.querySelector('details')
       document.addEventListener('click', event => {
         if (!menu.contains(event.target)) menu.open = false
+      })
+      menu.addEventListener('focusout', event => {
+        if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false
       })
       document.addEventListener('keydown', event => {
         if (event.key === 'Escape' && menu.open) {
