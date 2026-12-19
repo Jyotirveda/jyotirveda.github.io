@@ -1,0 +1,12 @@
+build/
+out/
+generated/
+__pycache__/
+*.py[cod]
+*.o
+*.so
+*.su
+node_modules/
+Khagola-Offline.html
+native/x86_64/src/
+native/x86_64/web/cities.json
