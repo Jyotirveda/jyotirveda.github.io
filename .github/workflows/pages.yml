@@ -1,4 +1,4 @@
-name: Deploy VedicAstronomy
+name: Deploy Jyotirveda
 
 on:
   push:
