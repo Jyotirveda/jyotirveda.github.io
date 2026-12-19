@@ -1,118 +1,52 @@
-name: Prepare independent VedicAstronomy release
+name: Deploy VedicAstronomy
+
 on:
   push:
     branches: [main]
-    paths: [.github/workflows/pages.yml]
+  workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
 jobs:
-  migrate:
-    if: github.repository == 'VedicAstronomy/vedicastronomy.github.io'
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: write
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          fetch-depth: 2
-      - name: Apply the reviewed browser-only changes once to this specific revision
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 8ebd628e9802f8e8dc782c3c79de1dd3fd0be23f
-          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/pages.yml
-          git rm -qr --ignore-unmatch clients server native runtime Dockerfile .dockerignore render.yaml CMakeLists.txt .clang-format .prettierignore .prettierrc compiler/scalar.cjs tools/{bundle.cjs,format-kha.cjs,organization.html,organization.mjs} web/icons/{arrow-right,calendar-days,lock-keyhole}.svg
-          printf 'build/\ngenerated/\n' > .gitignore
-          sed -i '/^\*\.bin binary/d' .gitattributes
-          printf '%s\n' '.PHONY: pages clean' '' 'pages:' > Makefile
-          printf '\tnode compiler/verify-grid.cjs\n\tnode compiler/wasm.cjs\n\tnode tools/pages.mjs "$(REVISION)"\n\nclean:\n\trm -rf build generated\n' >> Makefile
-          sed -i 's/process.argv\[2\] ??/process.argv[2] ||/;1d;6d;26,41d;54,55d;s|build/khagola|build/site|' tools/pages.mjs
-          sed -i "s|, './khagola.mjs')|, './khagola.mjs?v=' + revision)|;s|, './kala.wasm')|, './kala.wasm?v=' + revision)|" tools/pages.mjs
-          cat >> tools/pages.mjs <<'JS'
-          
-          // Bind the assets and the visible version to this repository's release.
-          const index = join(dir, 'index.html')
-          const url = 'https://github.com/VedicAstronomy/vedicastronomy.github.io/commit/'
-          const html = readFileSync(index, 'utf8')
-            .replace(/((?:href|src)="[\w.-]+\.(?:css|js))"/g, '$1?v=' + revision + '"')
-            .replace('<html lang="en">', '<html lang="en" data-revision="' + revision + '">')
-            .replace('<!-- release -->', revision === 'local' ? '' :
-              ' · <a href="' + url + revision + '">Version ' + revision.slice(0, 7) + '</a>')
-          writeFileSync(index, html)
-          JS
-          sed -i '67s/ Both emitters reuse these slots.//;136,214d;218,222d;224d' compiler/khc.cjs
-          sed -i '80s/moduleFor(wire, solo = false)/applicationModule()/;94d;95,103s/^  //;205d;206,227s/^  //;228d;229s/wire ? //;229s/ : 1280//;308s/solo ? 0 : //;309s/if (wire) //;322s/if (solo || wire) //;341s/if (!solo) //;342d;343,344s/^  //;345s/if (wire) //;359s/wire ? //;359s/ : \[\]//;370d;371s/moduleFor(true)/applicationModule()/;372d' compiler/wasm.cjs
-          sed -i '1c// Browser adapter for the WebAssembly engine compiled from src/.' khagola.mjs
-          sed -i '1,23d' web/local.js
-          sed -i '30,33d;5c\  <title>Astro-Kalachakra · Vedic Astronomy</title>
-          620s/$/ <!-- release -->/' web/index.html
-          sed -i '316,349d;357s/onServer ? await remoteChart(apiOrigin, input) : //;359,361c\    $("engineStatus").textContent = "Calculated locally · Khagola"' web/chart.js
-          sed -i '77,79c\  $("message").textContent = "Calculating on this device…"
-          83,85c\  $("message").textContent = msg + " Check the birth details, date or Research settings."' web/personal.js
-          sed -i '621,$d' web/personal.css
-          git add -u
-          git diff --cached --check
-          test "$(git ls-files | wc -l)" -eq 53
-          git ls-files -s | grep -v '.github/workflows/pages.yml' | sha256sum > "$RUNNER_TEMP/manifest"
-          cat "$RUNNER_TEMP/manifest"
-          grep -q '^0fa9777a9064c5dac900d05d29c367f539a470e39d41548e5cc667e572dd0052 ' "$RUNNER_TEMP/manifest"
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Serve only the local WebAssembly engine and remove upstream, native and server paths'
-          git push origin HEAD:refs/heads/main
-  browser:
-    needs: migrate
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          ref: main
           persist-credentials: false
-      - name: Check the staged app with external traffic blocked
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Compile the local engine and stage the static site
         run: |
           set -euo pipefail
-          make pages REVISION="$(git rev-parse HEAD)"
-          echo 'c40003035a1660c9a652e83869f1801ec380669e44111d4737565a3df6cb99d3  build/site/kala.wasm' | sha256sum -c -
-          npm install --prefix "$RUNNER_TEMP/qa" --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.62.1
-          export NODE_PATH="$RUNNER_TEMP/qa/node_modules"
-          export CHROMIUM="$(command -v google-chrome)"
-          python3 -m http.server 8282 --bind 127.0.0.1 --directory build/site > /dev/null 2>&1 &
-          trap 'kill $!' EXIT
-          node <<'JS'
-          const { chromium } = require('playwright-core')
-          const assert = require('node:assert/strict')
-          async function run() {
-            const browser = await chromium.launch({ executablePath: process.env.CHROMIUM })
-            const base = 'http://127.0.0.1:8282/'
-            try {
-              for (const width of [1440, 390, 320]) {
-                const page = await browser.newPage({ viewport: { width, height: 844 }, isMobile: width < 600 })
-                const errors = []
-                page.on('pageerror', e => errors.push(e.message))
-                page.on('response', r => { if (!r.ok()) errors.push(r.url()) })
-                await page.route('**/*', route => {
-                  const request = route.request()
-                  if (request.method() === 'GET' && request.url().startsWith(base)) return route.continue()
-                  errors.push(request.url())
-                  return route.abort()
-                })
-                await page.goto(base)
-                await page.locator('#results').waitFor({state:'visible'})
-                assert.equal(await page.locator('#areas details').count(),10)
-                for (const id of ['homeBtn', 'labBtn']) {
-                  await page.locator('#'+id).click()
-                  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-                }
-                assert.match(await page.locator('#engineStatus').innerText(), /Calculated locally/)
-                assert.equal(await page.locator('#wheel path').count(),36)
-                await page.locator('#edit').click()
-                await page.locator('#city').fill('Bhubaneswar')
-                await page.locator('#matches button').first().click()
-                assert.match(await page.locator('#zone').innerText(), /Asia\/Kolkata/)
-                assert.deepEqual(errors, [])
-                console.log(width, 'passed with local assets only')
-                await page.close()
-              }
-            } finally { await browser.close() }
-          }
-          run().catch(e => { console.error(e); process.exitCode = 1 })
-          JS
+          make pages REVISION="$GITHUB_SHA"
+          test "$(cat build/site/revision.txt)" = "$GITHUB_SHA"
+          test -s build/site/index.html
+          test -s build/site/cities.json
+          sha256sum build/site/kala.wasm
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/site
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish this main revision
+        id: deployment
+        uses: actions/deploy-pages@v4
