@@ -1,4 +1,4 @@
-// Browser and server adapter. Provide the bytes of either .wasm module.
+// Browser adapter for the WebAssembly engine compiled from src/.
 export async function createKhagola(bytes) {
   const enc = new TextEncoder(),
     dec = new TextDecoder()

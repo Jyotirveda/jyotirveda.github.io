@@ -313,40 +313,6 @@ function balanceInput() {
   if (!elapsed || !total) throw Error('Enter both birth-star times and choose Apply times.')
   return { kala_balance: { method: $('kcb').value, elapsed, total } }
 }
-// The native executable serves a renderer with a fixed same-origin API.
-const nativeOnly = $('engineChoice').dataset?.engine === 'linux'
-const apiOrigin = nativeOnly ? location.origin : $('engineChoice').dataset?.api
-let onServer = nativeOnly
-if (apiOrigin) {
-  const disclosure =
-    'Server calculation sends birth time, coordinates, dates and chart settings to ' +
-    apiOrigin +
-    '.'
-  const localPrivacy = $('birthPrivacy').textContent
-  function updateChoice() {
-    $('switchEngine').setAttribute('aria-pressed', String(onServer))
-    $('switchEngine').textContent = onServer ? 'Use this device' : 'Use Linux server'
-    $('engineNotice').textContent =
-      (onServer ? 'Linux server active. ' : 'Calculating locally. ') + disclosure
-    $('birthPrivacy').textContent = onServer ? disclosure : localPrivacy
-    $('engineMode').textContent = onServer
-      ? 'Khagola · native Linux.'
-      : 'Khagola WebAssembly · on this device.'
-  }
-  updateChoice()
-  $('engineChoice').hidden = false
-  if (nativeOnly) {
-    $('switchEngine').hidden = true
-    $('switchEngine').style.display = 'none'
-  } else {
-    $('switchEngine').onclick = () => {
-      onServer = !onServer
-      updateChoice()
-      run()
-    }
-  }
-}
-
 async function run() {
   let id = ++ticket,
     date = f.selected.value
@@ -354,11 +320,9 @@ async function run() {
   try {
     $('engineStatus').textContent = $('message').textContent
     const input = { ...injectedInputs(f), ...balanceInput(), overview: true }
-    const v = onServer ? await remoteChart(apiOrigin, input) : await localChart(input)
+    const v = await localChart(input)
     if (id !== ticket) return
-    $('engineStatus').textContent = onServer
-      ? 'Calculated on Linux · Khagola'
-      : 'Calculated locally · Khagola'
+    $("engineStatus").textContent = "Calculated locally · Khagola"
     displayFrame(v)
     showKC(v.kalachakra, date)
     data = v

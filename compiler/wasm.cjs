@@ -77,7 +77,7 @@ const inst = {
   'f*': 162,
   'f/': 163,
 }
-function moduleFor(wire, solo = false) {
+function applicationModule() {
   const funcs = [],
     imports = [],
     names = new Map(),
@@ -91,16 +91,15 @@ function moduleFor(wire, solo = false) {
     }
     return leb(i)
   }
-  if (wire)
-    for (const [name, n, ty] of [
-      ['sin', 1, 124],
-      ['cos', 1, 124],
-      ['atan2', 2, 124],
-      ['sumratio', 5, 126],
-    ]) {
-      names.set(name, imports.length)
-      imports.push([...str('kh'), ...str(name), 0, ...sig(n, 1, ty)])
-    }
+  for (const [name, n, ty] of [
+    ['sin', 1, 124],
+    ['cos', 1, 124],
+    ['atan2', 2, 124],
+    ['sumratio', 5, 126],
+  ]) {
+    names.set(name, imports.length)
+    imports.push([...str('kh'), ...str(name), 0, ...sig(n, 1, ty)])
+  }
   function def(name, n, m, locals, source) {
     if (names.has(name)) throw Error('duplicate ' + name)
     names.set(name, names.size)
@@ -202,31 +201,29 @@ function moduleFor(wire, solo = false) {
   def('input', 1, 1, 0, 'l0 31 gtu if @bad end l0 8 mul wrap load')
   def('emit', 2, 0, 0, 'l1 127 gtu if @bad end l1 8 mul 256 add wrap l0 put')
   def('require', 1, 0, 0, 'l0 zero if @bad end')
-  if (wire) {
-    def('peek', 1, 1, 0, 'l0 ' + (2400000 + app.pool.length) + ' geu if @bad end l0 wrap peek')
-    def('poke', 2, 0, 0, 'l1 2400000 geu if @bad end l1 wrap l0 poke')
-    def('put', 2, 0, 0, 'l1 2399992 gtu if @bad end l1 wrap l0 put')
-    def('load', 1, 1, 0, 'l0 2399992 gtu if @bad end l0 wrap load')
-    def(
-      'same',
-      2,
-      1,
-      1,
-      `
-    loop l0 @peek s2 l2 l1 @peek ne if 0 return end l2 zero if 1 return end
-    l0 1 add s0 l1 1 add s1 again end 0`
-    )
-    def(
-      'decimal',
-      2,
-      1,
-      0,
-      `
-    loop l1 1 sub s1 l0 10 remu 48 add l1 @poke l0 10 divu s0
-    l0 zero if l1 return end again end 0`
-    )
-  }
-  const base = wire ? Math.ceil((2400000 + app.pool.length) / 8) * 8 : 1280
+  def('peek', 1, 1, 0, 'l0 ' + (2400000 + app.pool.length) + ' geu if @bad end l0 wrap peek')
+  def('poke', 2, 0, 0, 'l1 2400000 geu if @bad end l1 wrap l0 poke')
+  def('put', 2, 0, 0, 'l1 2399992 gtu if @bad end l1 wrap l0 put')
+  def('load', 1, 1, 0, 'l0 2399992 gtu if @bad end l0 wrap load')
+  def(
+    'same',
+    2,
+    1,
+    1,
+    `
+  loop l0 @peek s2 l2 l1 @peek ne if 0 return end l2 zero if 1 return end
+  l0 1 add s0 l1 1 add s1 again end 0`
+  )
+  def(
+    'decimal',
+    2,
+    1,
+    0,
+    `
+  loop l1 1 sub s1 l0 10 remu 48 add l1 @poke l0 10 divu s0
+  l0 zero if l1 return end again end 0`
+  )
+  const base = Math.ceil((2400000 + app.pool.length) / 8) * 8
   function lower(ir, frame, prefix) {
     const { cells, procs } = ir,
       vars = frame + 2056,
@@ -305,8 +302,8 @@ function moduleFor(wire, solo = false) {
     )
     return frame + bytes
   }
-  let end = solo ? 0 : lower(core, base, 'k_')
-  if (wire) {
+  let end = lower(core, base, 'k_')
+  {
     const frame = end
     end = lower(app, end, 'a_')
     def(
@@ -319,7 +316,7 @@ function moduleFor(wire, solo = false) {
    3900 wrap 1 poke ${frame} wrap 0 wrap ${end - frame} wrap fill ${frame} wrap 6000000 put @a_fn_entry`
     )
   }
-  if (solo || wire) {
+  {
     const frame = end
     end = lower(varga, frame, 'v_')
     for (const [nm, n] of [
@@ -338,11 +335,10 @@ function moduleFor(wire, solo = false) {
     [...str('memory'), 2, 0],
     [...str('status'), 3, 0],
   ]
-  if (!solo) exp.push([...str('kernel'), 0, ...leb(names.get('kernel'))])
-  if (wire || solo)
-    for (const nm of ['vxpoint', 'vxarc', 'vxvalid', 'vxdecode', 'vxone', 'vxselect'])
-      exp.push([...str(nm), 0, ...leb(names.get(nm))])
-  if (wire) for (const nm of ['request', 'chart']) exp.push([...str(nm), 0, ...leb(names.get(nm))])
+  exp.push([...str('kernel'), 0, ...leb(names.get('kernel'))])
+  for (const nm of ['vxpoint', 'vxarc', 'vxvalid', 'vxdecode', 'vxone', 'vxselect'])
+    exp.push([...str(nm), 0, ...leb(names.get(nm))])
+  for (const nm of ['request', 'chart']) exp.push([...str(nm), 0, ...leb(names.get(nm))])
   const bodies = funcs.map((f) =>
     vec([...(f.locals ? [1, ...leb(f.locals), 126] : [0]), ...assemble(f.source), 11])
   )
@@ -356,7 +352,7 @@ function moduleFor(wire, solo = false) {
       section(6, [1, 127, 1, 65, 0, 11]),
       section(7, vec(exp)),
       section(10, vec(bodies)),
-      wire ? section(11, [1, 0, 65, ...leb(2400000, true), 11, ...vec(app.pool)]) : [],
+      section(11, [1, 0, 65, ...leb(2400000, true), 11, ...vec(app.pool)]),
     ].flat()
   )
   const m = new WebAssembly.Module(bytes)
@@ -367,6 +363,4 @@ function moduleFor(wire, solo = false) {
   )
   return bytes
 }
-fs.writeFileSync('generated/kernel.wasm', moduleFor(false))
-fs.writeFileSync('generated/kala.wasm', moduleFor(true))
-fs.writeFileSync('generated/varga.wasm', moduleFor(false, true))
+fs.writeFileSync('generated/kala.wasm', applicationModule())

@@ -74,15 +74,11 @@ function goToday() {
   run()
 }
 function busy() {
-  $('message').textContent = onServer
-    ? 'Calculating on Linux. A sleeping server may take a minute to start…'
-    : 'Calculating on this device…'
+  $("message").textContent = "Calculating on this device…"
   $('results').hidden = true
 }
 function showError(msg) {
-  $('message').textContent = onServer
-    ? msg
-    : msg + ' Check the birth details, date or Research settings.'
+  $("message").textContent = msg + " Check the birth details, date or Research settings."
   $('results').hidden = true
 }
 function renderPersonal(date) {
