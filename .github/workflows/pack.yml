@@ -1,0 +1,299 @@
+name: Build and verify precompiled Vedic Astronomy
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/pack.yml]
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'VedicAstronomy/vedicastronomy.github.io'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: dd2a5cbe40f339c9c9a6bddb95db547fab0e0525
+          path: source
+          persist-credentials: false
+      - name: Compile engine, city catalog, UI, icons, styles and home
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 62807f209899005c407473f4bfd3198735cdf3dc
+          cp index.html source/home.html
+          cp astro-kalachakra/{index.html,personal.css} source/web/
+          cmp astro-kalachakra/cities.json source/web/cities.json
+          cd source
+          node compiler/verify-grid.cjs
+          node compiler/wasm.cjs
+          cmp generated/kala.wasm ../astro-kalachakra/kala.wasm
+          npm install --prefix "$RUNNER_TEMP/deps" --ignore-scripts --no-audit --no-fund --no-save @esbuild/linux-x64@0.25.12 playwright-core@1.62.1
+          export PATH="$RUNNER_TEMP/deps/node_modules/@esbuild/linux-x64/bin:$PATH"
+          cat > tools/release.cjs <<'PACK'
+          // Run from the project root after node compiler/wasm.cjs.
+          // Requires Node 22+ and esbuild 0.25.12 in PATH. No build tools ship to the site.
+          const fs = require('node:fs')
+          const assert = require('node:assert/strict')
+          const { execFileSync } = require('node:child_process')
+          const read = path => fs.readFileSync(path, 'utf8')
+          const app = 'build/release/astro-kalachakra/'
+          fs.rmSync('build/release', { recursive: true, force: true })
+          fs.mkdirSync(app, { recursive: true })
+          const emit = (file, data) => fs.writeFileSync(app + file, data)
+          const ui = read('web/personal.js')
+
+          // Use the same normalization and alias definitions as the editable UI.
+          const keys = ui.match(/const clean = [\s\S]+?(?=function search\(\))/)
+          assert(keys && keys[0].includes('const aliases ='))
+          fs.writeFileSync('build/keys.cjs', keys[0] + '\nmodule.exports = {clean, aliases}\n')
+          const { clean, aliases } = require('../build/keys.cjs')
+
+          // A collision only adds candidates. The original search predicate still
+          // compares the full name and stops after twelve matches, in source order.
+          function bucket(s) {
+            return ((s.charCodeAt(0) * 131) ^ s.charCodeAt(1)) & 4095
+          }
+
+          // VAP1: little-endian bucket offsets, a small country/time-zone dictionary,
+          // then row runs. Preserve both coordinates as IEEE 754 binary64.
+          function openIndex(bytes) {
+            const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+            const offset = i => view.getUint32(4 + i * 4, true)
+            if (view.getUint32(0) !== 0x56415031 || offset(4096) !== bytes.length)
+              throw Error('Invalid city catalog')
+            const decode = new TextDecoder('utf-8', { fatal: true })
+            const labels = JSON.parse(decode.decode(bytes.subarray(4 + 4097 * 4, offset(0))))
+            return function* rows(id) {
+              const end = offset(id + 1)
+              for (let p = offset(id); p < end;) {
+                const next = p + 20 + view.getUint16(p, true)
+                if (next > end) throw Error('Invalid city record')
+                const [country, zone] = labels[view.getUint16(p + 2, true)]
+                yield [decode.decode(bytes.subarray(p + 20, next)), country,
+                  view.getFloat64(p + 4, true), view.getFloat64(p + 12, true), zone]
+                p = next
+              }
+            }
+          }
+
+          function compileCities() {
+            const rows = JSON.parse(read('web/cities.json'))
+            assert(rows.length)
+            const groups = Array.from({ length: 4096 }, () => [])
+            const labels = new Map()
+            const related = new Map()
+            for (const [a,b] of Object.entries(aliases)) {
+              for (const [from,to] of [[a,b],[b,a]]) {
+                if (!related.has(from)) related.set(from, [])
+                related.get(from).push(to)
+              }
+            }
+            let size = 0
+            for (const row of rows) {
+              const [name, country, lat, lon, zone] = row
+              assert(row.length === 5 && Number.isFinite(lat) && Number.isFinite(lon))
+              const label = JSON.stringify([country, zone])
+              if (!labels.has(label)) labels.set(label, labels.size)
+              const key = clean(name)
+              const ids = new Set([key, ...(related.get(key) || [])].map(bucket))
+              for (const id of ids) groups[id].push(row)
+              size += ids.size * (20 + Buffer.byteLength(name))
+            }
+            const dictionary = Buffer.from('[' + [...labels.keys()].join(',') + ']')
+            let cursor = 4 + 4097 * 4
+            const bytes = Buffer.alloc(cursor + dictionary.length + size)
+            bytes.write('VAP1')
+            cursor += dictionary.copy(bytes, cursor)
+            for (const [i, group] of groups.entries()) {
+              bytes.writeUInt32LE(cursor, 4 + i * 4)
+              for (const [name, country, lat, lon, zone] of group) {
+                bytes.writeUInt16LE(Buffer.byteLength(name), cursor)
+                bytes.writeUInt16LE(labels.get(JSON.stringify([country, zone])), cursor + 2)
+                bytes.writeDoubleLE(lat, cursor + 4)
+                bytes.writeDoubleLE(lon, cursor + 12)
+                cursor += 20
+                cursor += bytes.write(name, cursor)
+              }
+            }
+            bytes.writeUInt32LE(cursor, 4 + 4096 * 4)
+            assert.equal(cursor, bytes.length)
+            const run = openIndex(bytes)
+            for (const [id, group] of groups.entries()) assert.deepEqual([...run(id)], group)
+            console.log(rows.length, 'cities verified,', bytes.length, 'bytes')
+            emit('cities.bin', bytes)
+          }
+          compileCities()
+
+          function compile(input, loader) {
+            const args = ['--loader=' + loader, '--minify', '--charset=utf8', '--target=es2020']
+            if (loader === 'js') args.push('--bundle', '--format=iife', '--platform=browser')
+            return execFileSync('esbuild', args, { input, encoding: 'utf8' }).trim()
+          }
+
+          // Keep the initial document independent of the calculator and its data.
+          const home = read('home.html')
+            .replace(/<style>([\s\S]*?)<\/style>/, (_, css) => '<style>' + compile(css, 'css') + '</style>')
+            .replace(/<script>([\s\S]*?)<\/script>/, (_, js) => '<script>' + compile(js, 'js') + '</script>')
+          fs.writeFileSync('build/release/index.html', home)
+          fs.writeFileSync('build/release/.nojekyll', '')
+          for (const file of ['web/credits.txt', 'generated/kala.wasm'])
+            fs.copyFileSync(file, app + file.split('/').pop())
+
+          const icons = Object.fromEntries(fs.readdirSync('web/icons').map(file => {
+            assert(/^[a-z-]+\.svg$/.test(file))
+            return [file.slice(0, -4), 'data:image/svg+xml;base64,' +
+              fs.readFileSync('web/icons/' + file).toString('base64')]
+          }))
+          const icon = (_, name) => {
+            assert(Object.hasOwn(icons, name), name)
+            return icons[name]
+          }
+          const paths = /icons\/([a-z-]+)\.svg/g
+          const css = compile(['chart', 'personal'].map(name =>
+            read('web/' + name + '.css')).join('\n').replace(paths, icon), 'css')
+          let html = read('web/index.html').replace(paths, icon)
+          const scripts = [...html.matchAll(/<script src="([\w-]+\.js)"><\/script>/g)].map(m => m[1])
+          assert.deepEqual(scripts, ['local.js','chart.js','ayanamsa.js','predictions.js','forecast.js','personal.js'])
+
+          async function loadCities() {
+            const res = await fetch('cities.bin')
+            if (!res.ok) throw Error('City catalog unavailable')
+            return openIndex(new Uint8Array(await res.arrayBuffer()))
+          }
+          const entry = [
+            "import {createKhagola} from './khagola.mjs'",
+            'const icons = ' + JSON.stringify(icons),
+            'const iconPath = name => icons[name]',
+            bucket.toString(), openIndex.toString(), loadCities.toString(),
+            "const localEngine = fetch('./kala.wasm').then(r => r.arrayBuffer()).then(createKhagola)",
+            read('web/local.js').match(/async function localChart[\s\S]+$/)[0],
+            ...scripts.slice(1).map(file => read('web/' + file)),
+          ].join('\n;\n')
+          assert(entry.includes('for (const c of cities)'))
+          const js = compile(entry.replace('for (const c of cities)', 'for (const c of cities(bucket(q)))'), 'js')
+          assert(!/<\/script/i.test(js) && !/<\/style/i.test(css))
+          html = html.replace(/<link rel="stylesheet" href="chart.css" \/>\s*<link rel="stylesheet" href="personal.css" \/>/,
+            () => '<style>' + css + '</style>')
+            .replace(/<script src="local.js">[\s\S]*?<script src="personal.js"><\/script>/,
+              () => '<script>' + js + '</script>')
+            .replace('<!-- release -->', '')
+          assert(html.includes(js) && html.includes(css) && !/<script src=|icons\/|cities\.json/.test(html))
+          emit('index.html', html)
+          console.log('Prebuilt UI:', Buffer.byteLength(html), 'bytes')
+          PACK
+          node tools/release.cjs
+          du -b build/release/astro-kalachakra/*
+      - name: Validate desktop, mobile, local engine, chart output and indexed search
+        run: |
+          set -euo pipefail
+          export NODE_PATH="$RUNNER_TEMP/deps/node_modules"
+          export CHROMIUM="$(command -v google-chrome)"
+          cd source/build/release
+          python3 -m http.server 8282 --bind 127.0.0.1 >/dev/null 2>&1 &
+          trap 'kill $!' EXIT
+          node <<'JS'
+          const { chromium } = require('playwright-core')
+          const assert = require('node:assert/strict')
+          async function run() {
+            const browser = await chromium.launch({executablePath:process.env.CHROMIUM})
+            const base = 'http://127.0.0.1:8282/'
+            try {
+              for (const width of [1440,390,320]) {
+                const page = await browser.newPage({viewport:{width,height:844},isMobile:width<600,hasTouch:width<600})
+                const errors = [], urls = []
+                page.setDefaultTimeout(9000)
+                page.on('pageerror', console.error)
+                page.on('pageerror', e=>errors.push(e.message))
+                page.on('response', r=>{if(!r.ok()) errors.push(r.url())})
+                await page.route('**/*', route=>{
+                  const req=route.request()
+                  urls.push(req.url())
+                  if(req.url().startsWith(base)&&req.method()==='GET')return route.continue()
+                  errors.push(req.url())
+                  return route.abort()
+                })
+                await page.goto(base)
+                assert.equal(await page.locator('main').innerText(),'')
+                assert(!urls.some(u=>u.includes('astro-kalachakra')||u.includes('.wasm')||u.includes('cities.bin')))
+                await page.locator('summary').click()
+                assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+                await page.keyboard.press('Escape')
+                assert(!await page.locator('details a').isVisible())
+                await page.locator('summary').click()
+                await page.getByRole('link',{name:'Astro-Kalachakra'}).click()
+                await page.locator('#results').waitFor({state:'visible'})
+                assert.equal(await page.locator('#areas details').count(),10)
+                assert(urls.includes(base+'astro-kalachakra/kala.wasm'))
+                await page.locator('#labBtn').click()
+                assert.match(await page.locator('#engineStatus').innerText(),/Calculated locally/)
+                assert.equal(await page.locator('#wheel path').count(),36)
+                assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+                assert(!urls.some(u => u.includes('cities.bin')))
+                assert(await page.evaluate(() => [...document.images].every(img => img.naturalWidth > 0)))
+                await page.locator('#edit').click()
+                await page.locator('#city').fill('Bombay')
+                await page.locator('#matches button').filter({hasText:'Mumbai'}).first().waitFor()
+                assert(urls.includes(base+'astro-kalachakra/cities.bin'))
+                await page.locator('#city').fill('Bhubaneswar')
+                await page.locator('#matches button').first().click()
+                assert.match(await page.locator('#zone').innerText(),/Asia\/Kolkata/)
+                await page.locator('#closeBtn').click()
+                assert(!urls.some(u => /[.](m?js|css|svg|json)$/.test(u)))
+                await page.locator('.site-home').click()
+                assert.equal(page.url(),base)
+                assert.deepEqual(errors,[])
+                console.log(width,'passed: home, menu, local WASM, chart, city search and return link')
+                await page.close()
+              }
+            } finally {await browser.close()}
+          }
+          run().catch(e=>{console.error(e);process.exitCode=1})
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified
+          retention-days: 1
+          path: |
+            source/tools/release.cjs
+            source/build/release/index.html
+            source/build/release/astro-kalachakra/index.html
+            source/build/release/astro-kalachakra/cities.bin
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: dd2a5cbe40f339c9c9a6bddb95db547fab0e0525
+          path: source
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified
+          path: outputs
+      - name: Preserve editable inputs and publish only validated files
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/engine-source | cut -f1)" = dd2a5cbe40f339c9c9a6bddb95db547fab0e0525
+          export GIT_AUTHOR_NAME='github-actions[bot]' GIT_AUTHOR_EMAIL='41898282+github-actions[bot]@users.noreply.github.com'
+          export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+          cp index.html source/home.html
+          cp astro-kalachakra/{index.html,personal.css} source/web/
+          cp outputs/tools/release.cjs source/tools/
+          git -C source add -- home.html web/index.html web/personal.css tools/release.cjs
+          git -C source commit -m 'Keep the homepage, navigation and reproducible release compiler with editable sources'
+          git rm -r astro-kalachakra/icons astro-kalachakra/*.js astro-kalachakra/*.mjs astro-kalachakra/*.css astro-kalachakra/cities.json
+          cp outputs/build/release/index.html .
+          cp outputs/build/release/astro-kalachakra/{index.html,cities.bin} astro-kalachakra/
+          git add -- index.html astro-kalachakra
+          git commit -m 'Ship prebuilt pages, WebAssembly, a binary city index and credits'
+          git -C source push origin HEAD:refs/heads/engine-source
+          git push origin HEAD:refs/heads/main
