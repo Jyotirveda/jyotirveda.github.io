@@ -1,0 +1,49 @@
+name: Import Astro-Kalachakra production sources
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/import-source.yml]
+permissions:
+  contents: write
+jobs:
+  import:
+    if: github.repository == 'VedicAstronomy/vedicastronomy.github.io'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - name: Import pinned production files into an empty source tree
+        run: |
+          set -euo pipefail
+          test "$(git remote get-url origin)" = "https://github.com/$GITHUB_REPOSITORY" || test "$(git remote get-url origin)" = "https://github.com/$GITHUB_REPOSITORY.git"
+          test "$(git ls-files | wc -l)" -eq 2
+          test -f .github/workflows/pages.yml
+          pin=9eb0aff7ab1d1fdb5d16cccb7d1e24763b1dcb61
+          from="$RUNNER_TEMP/upstream"
+          git init -q "$from"
+          git -C "$from" fetch --depth=1 https://github.com/JayaKumarPommala/khagola.git "$pin"
+          test "$(git -C "$from" rev-parse FETCH_HEAD)" = "$pin"
+          git -C "$from" archive "$pin" -- \
+            .clang-format .dockerignore .editorconfig .gitattributes .gitignore .prettierignore .prettierrc \
+            CMakeLists.txt Dockerfile Makefile khagola.mjs render.yaml clients compiler runtime server src tools web \
+            native/x86_64/{Makefile,compiler,opt,overrides,web} | tar -xf -
+          sed -i -e '/^PYTHON /d' -e '/^\.PHONY: all /,+1c.PHONY: all generate regenerate offline codec client native clean pages server' \
+            -e '/^\s*$(PYTHON) tests\/v16check.py/,/^native:$/c native:' \
+            -e 's| bench/client/Khagola-Browser-Benchmark.html||' \
+            -e '/^\.PHONY: verify-native/,/^\.PHONY: pages/d' \
+            -e '/^\.PHONY: server /d' -e '/^server-test:/,$d' Makefile
+          sed -i 's/clean check$/clean/; /^check: all/,+1d' native/x86_64/Makefile
+          sed -i '/^tests\//d; /^!\?bench\//d; /^Khagola-Browser-Benchmark/d; /^results\//d' .gitattributes .gitignore .prettierignore
+          sed -i '/^\/\/ Check the actual module/,$d' tools/pages.mjs
+          echo "await createKhagola(readFileSync(join(dir, 'kala.wasm')))" >> tools/pages.mjs
+          sed -i 's|engine/astro-kalachakra|main|g; s|https://jayakumarpommala.github.io|https://vedicastronomy.github.io|g' render.yaml
+          # Prefer the local build for this source revision. Retain the shared release path for future pushes.
+          sed -i "/const app = await import(base/i\\        if (revision === '$pin') return import('./vedic.js')" tools/organization.html
+          sed -i "s|link.href = 'https://github.com/JayaKumarPommala/khagola/commit/' + app.revision|const owner = app.localBuild ? 'VedicAstronomy/vedicastronomy.github.io' : 'JayaKumarPommala/khagola'\\n        link.href = 'https://github.com/' + owner + '/commit/' + app.revision|" tools/organization.html
+          sed -i "/^    'export const revision/i\\    'export const localBuild = true'," tools/organization.mjs
+          git add -- .
+          test "$(git diff --cached --name-only | wc -l)" -eq 119
+          if git diff --cached --name-only | grep -Ei '(^|/)(tests?|docs?|examples|bench|checks|\.github)/|\.(md|py)$'; then exit 1; fi
+          if grep -En 'tests/|examples/|bench/|decoder/|check-corpus' Makefile native/x86_64/Makefile tools/pages.mjs; then exit 1; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Import Astro-Kalachakra source and build files from JayaKumarPommala/khagola@$pin"
+          git push origin HEAD:refs/heads/main
