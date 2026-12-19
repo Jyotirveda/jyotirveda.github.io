@@ -618,3 +618,16 @@ dialog::backdrop {
     padding: 16px;
   }
 }
+
+.site-home {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  width: min(1120px, 92%);
+  margin: auto;
+  font: 500 14px system-ui;
+  color: #574080;
+  text-decoration: none;
+  border-bottom: 1px solid #eeeaf5;
+}
+.site-home:hover { text-decoration: underline; }

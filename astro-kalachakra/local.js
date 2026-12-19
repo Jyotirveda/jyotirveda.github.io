@@ -4,8 +4,8 @@ async function loadCities() {
 }
 
 // Browser engine begins here.
-const localEngine = import('../khagola.mjs').then(async ({ createKhagola }) =>
-  createKhagola(await (await fetch('../generated/kala.wasm')).arrayBuffer())
+const localEngine = import('./khagola.mjs').then(async ({ createKhagola }) =>
+  createKhagola(await (await fetch('./kala.wasm')).arrayBuffer())
 )
 async function localChart(payload) {
   const result = JSON.parse((await localEngine).request(JSON.stringify(payload)))
