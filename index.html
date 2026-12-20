@@ -1,33 +1,197 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Jyotirveda</title>
-    <style>*{box-sizing:border-box}body{margin:0;background:#faf9fc;color:#282241;font:16px/1.5 system-ui,sans-serif}header{background:#fff;border-bottom:1px solid #e7e4ef}nav{width:min(1160px,92%);min-height:clamp(68px,8vw,84px);margin:auto;display:flex;align-items:center;justify-content:space-between;gap:8px}a{color:inherit;text-decoration:none}a:focus-visible,summary:focus-visible{outline:3px solid #8d72c1;outline-offset:4px}.brand{display:inline-flex;align-items:center;gap:clamp(6px,1vw,12px);font:clamp(20px,4.9vw,29px)/1.1 Georgia,serif;letter-spacing:-.035em}.brand svg{width:clamp(32px,7vw,46px);color:#594189;flex:none}details{position:relative}summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;min-height:44px;padding:0 15px;border:1px solid #e0dbea;border-radius:24px;color:#433161;font-size:14px;font-weight:550}summary::-webkit-details-marker{display:none}summary:hover,details[open] summary,.submenu a:hover{background:#f2eef9}summary svg{width:17px}details[open] summary path{d:path("M3 3L15 15M3 15L15 3")}.submenu{position:absolute;right:0;top:calc(100% + 10px);width:min(270px,92vw);z-index:1;background:#fff;padding:10px;border-radius:15px;border:1px solid #e7e4ef;box-shadow:0 14px 38px #2e21551a}.submenu strong{display:block;color:#716884;letter-spacing:.13em;font-size:11px;text-transform:uppercase;margin:7px 12px 5px}.submenu a{display:flex;align-items:center;justify-content:space-between;padding:12px;border-radius:9px;font-weight:500;color:#45306e}@media(max-width:380px){summary{gap:7px;padding:0 10px}}</style>
-  </head>
-  <body>
-    <header>
-      <nav aria-label="Main">
-        <a class="brand" href="/" aria-current="page">
-          <svg viewBox="-24 -24 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2">
-            <defs><path id="petal" d="M0 -21 Q-11 -10 0 0 Q11 -10 0 -21 Z"/></defs>
-            <g id="quarter"><use href="#petal"/><use href="#petal" transform="rotate(30)"/><use href="#petal" transform="rotate(60)"/></g>
-            <use href="#quarter" transform="rotate(90)"/><use href="#quarter" transform="rotate(180)"/><use href="#quarter" transform="rotate(270)"/>
-            <circle r="4.5" fill="#c9913a" stroke="white"/>
-          </svg>
-          Jyotirveda
-        </a>
-        <details>
-          <summary>Menu<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M1 5H17M1 13H17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></summary>
-          <div class="submenu" role="group" aria-labelledby="calculator-label">
-            <strong id="calculator-label">Calculators</strong>
-            <a href="/astro-kalachakra/">Astro-Kalachakra <span aria-hidden="true">→</span></a>
-          </div>
-        </details>
-      </nav>
-    </header>
-    <main></main>
-    <script>(()=>{var e=document.querySelector("details");document.addEventListener("click",n=>{e.contains(n.target)||(e.open=!1)});e.addEventListener("focusout",n=>{n.relatedTarget&&!e.contains(n.relatedTarget)&&(e.open=!1)});document.addEventListener("keydown",n=>{n.key==="Escape"&&e.open&&(e.open=!1,e.querySelector("summary").focus())});window.addEventListener("pageshow",()=>{e.open=!1});})();</script>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fcf9f2">
+  <title>Jyotirveda</title>
+  <style>
+    :root {
+      --paper: #fcf9f2;
+      --maroon: #512b2d;
+      --gold: #a17c45;
+      --sandstone: #bca887;
+      --ink: #342e28;
+      --muted: #78654c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background: var(--paper);
+      color: var(--ink);
+      font: 16px/1.5 Georgia, "Times New Roman", serif;
+      border-top: 4px solid var(--maroon);
+    }
+    header, footer {
+      width: min(1160px, 92%);
+      margin-inline: auto;
+    }
+    .identity {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 30px 0 24px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 15px;
+      color: var(--maroon);
+      text-decoration: none;
+    }
+    .brand svg { width: 48px; flex: none; color: var(--gold); }
+    .name { display: block; font-size: clamp(27px, 4vw, 34px); line-height: 1.15; letter-spacing: -.025em; }
+    .dev { display: block; margin-top: 4px; color: #876437; font-size: 16px; }
+    .edition { font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); }
+    nav {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border-block: 1px solid var(--sandstone);
+    }
+    nav > a, summary, .future {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 48px;
+      padding: 15px 8px;
+      color: var(--maroon);
+      text-decoration: none;
+      font-size: 15px;
+    }
+    nav > a[aria-current] { box-shadow: inset 0 -2px var(--maroon); }
+    .future { color: #786b5e; }
+    details { position: relative; }
+    summary { cursor: pointer; list-style: none; }
+    summary::-webkit-details-marker { display: none; }
+    summary::after {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-right: 1px solid;
+      border-bottom: 1px solid;
+      transform: rotate(45deg);
+      margin-top: -4px;
+    }
+    details[open] summary::after { transform: rotate(225deg); margin-top: 4px; }
+    .submenu {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      min-width: 230px;
+      padding: 12px;
+      background: var(--paper);
+      border: 1px solid var(--sandstone);
+      z-index: 2;
+    }
+    .submenu a {
+      display: block;
+      padding: 12px;
+      color: var(--maroon);
+      text-decoration: none;
+    }
+    .submenu small { display: block; color: #876437; margin-top: 4px; }
+    summary:hover, .submenu a:hover { background: #f2eadc; }
+    a:focus-visible, summary:focus-visible { outline: 2px solid var(--maroon); outline-offset: 3px; }
+    main { flex: 1; min-height: 240px; }
+    footer {
+      border-top: 1px solid #d7c9b2;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 18px 0;
+      color: var(--muted);
+      font-size: 11px;
+      letter-spacing: .09em;
+    }
+    @media (max-width: 700px) {
+      .identity { padding: 22px 0 18px; }
+      .edition { display: none; }
+      nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
+      nav > a, summary, .future { font-size: 14px; padding: 10px 4px; justify-content: center; }
+      details { position: static; }
+      .submenu { min-width: 0; left: 0; right: 0; top: 100%; }
+      footer { letter-spacing: 0; }
+    }
+    @media (max-width: 360px) {
+      .brand svg { width: 40px; }
+      .brand { gap: 10px; }
+      nav > a, summary, .future { font-size: 13px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="identity">
+      <a class="brand" href="/" aria-label="Jyotirveda home">
+        <svg viewBox="0 0 60 60" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1">
+          <circle cx="30" cy="30" r="28"/>
+          <circle cx="30" cy="30" r="24"/>
+          <circle cx="30" cy="30" r="9"/>
+          <path d="M30 21 Q19 12 30 6 Q41 12 30 21" transform="rotate(0 30 30)"/>
+          <path d="M30 21 Q19 12 30 6 Q41 12 30 21" transform="rotate(30 30 30)"/>
+          <path d="M30 21 Q19 12 30 6 Q41 12 30 21" transform="rotate(60 30 30)"/>
+          <path d="M30 21 Q19 12 30 6 Q41 12 30 21" transform="rotate(90 30 30)"/>
+          <path d="M30 21 Q19 12 30 6 Q41 12 30 21" transform="rotate(120 30 30)"/>
+          <path d="M30 21 Q19 12 30 6 Q41 12 30 21" transform="rotate(150 30 30)"/>
+          <path d="M30 21 Q19 12 30 6 Q41 12 30 21" transform="rotate(180 30 30)"/>
+          <path d="M30 21 Q19 12 30 6 Q41 12 30 21" transform="rotate(210 30 30)"/>
+          <path d="M30 21 Q19 12 30 6 Q41 12 30 21" transform="rotate(240 30 30)"/>
+          <path d="M30 21 Q19 12 30 6 Q41 12 30 21" transform="rotate(270 30 30)"/>
+          <path d="M30 21 Q19 12 30 6 Q41 12 30 21" transform="rotate(300 30 30)"/>
+          <path d="M30 21 Q19 12 30 6 Q41 12 30 21" transform="rotate(330 30 30)"/>
+          <circle cx="30" cy="30" r="2" fill="currentColor"/>
+        </svg>
+        <span><span class="name">Jyotirveda</span><span class="dev" lang="sa">ज्योतिर्वेद</span></span>
+      </a>
+      <span class="edition">Celestial knowledge</span>
+    </div>
+    <nav aria-label="Main navigation">
+      <a href="/" aria-current="page">Home</a>
+      <span class="future" aria-disabled="true" title="Not yet available">Astronomy</span>
+      <details>
+        <summary>Astrology</summary>
+        <div class="submenu">
+          <a href="/astro-kalachakra/">Astro-Kalachakra <small lang="sa">कालचक्र</small></a>
+        </div>
+      </details>
+      <span class="future" aria-disabled="true" title="Not yet available">Mathematics</span>
+      <span class="future" aria-disabled="true" title="Not yet available">Timekeeping</span>
+      <span class="future" aria-disabled="true" title="Not yet available">Research</span>
+    </nav>
+  </header>
+  <main aria-label="Home"></main>
+  <footer>
+    <span>JYOTIRVEDA</span>
+    <span lang="sa">ज्ञानम् · गणितम् · कालः</span>
+  </footer>
+  <script>
+    // The native disclosure remains usable without JavaScript.
+    (() => {
+      const menu = document.querySelector("details");
+      const trigger = menu.querySelector("summary");
+      document.addEventListener("click", event => {
+        if (!menu.contains(event.target)) menu.open = false;
+      });
+      menu.addEventListener("focusout", event => {
+        if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false;
+      });
+      document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && menu.open) {
+          menu.open = false;
+          trigger.focus();
+        }
+      });
+      window.addEventListener("pageshow", () => { menu.open = false; });
+    })();
+  </script>
+</body>
 </html>
